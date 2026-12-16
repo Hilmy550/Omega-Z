@@ -219,6 +219,8 @@ class OmegaContainerTest {
     fun `FastTarExtractor extracts files links PAX headers and skips firmware or unsafe paths`() {
         val tarBytes = ByteArrayOutputStream().apply {
             write(tarEntry("./usr/bin/hello", type = '0', mode = 0b111_101_101, data = "#!/bin/sh\necho hi\n".toByteArray()))
+            write(tarEntry("./etc/ca-certificates/extracted/cadir", type = '5', mode = 0b101_101_101))
+            write(tarEntry("./etc/ca-certificates/extracted/cadir/Amazon_Root_CA_3.pem", type = '0', mode = 0b100_100_100, data = "cert".toByteArray()))
             write(tarEntry("./usr/bin/hi", type = '1', linkName = "./usr/bin/hello"))
             write(tarEntry("./usr/lib/foo/sub", type = '1', linkName = "usr/bin/hello"))
             write(tarEntry("./usr/bin/sh", type = '2', linkName = "bash"))
@@ -253,12 +255,14 @@ class OmegaContainerTest {
                     recordedLinks[rel] = target
                 },
                 chmod = { file, mode ->
+                    file.setWritable((mode and 0b010_000_000) != 0, true)
                     if (mode and 0b001_001_001 != 0) file.setExecutable(true, false)
                 },
             )
         }
 
         assertTrue(File(dest, "usr/bin/hello").readText().contains("echo hi"))
+        assertEquals("cert", File(dest, "etc/ca-certificates/extracted/cadir/Amazon_Root_CA_3.pem").readText())
         assertTrue(File(dest, "usr/share/" + "a".repeat(120) + ".txt").readText() == "pax-ok")
         assertFalse(File(dest, "usr/lib/firmware/big.bin").exists())
         assertFalse(File(tempFolder.root, "evil").exists())
@@ -266,6 +270,9 @@ class OmegaContainerTest {
         assertEquals("hello", recordedLinks["usr/bin/hi"])
         assertEquals("../../bin/hello", recordedLinks["usr/lib/foo/sub"])
         assertTrue(stats.entriesSkipped >= 2)
+
+        FastTarExtractor.forceDeleteTree(dest)
+        assertFalse(dest.exists())
     }
 
     private fun tarEntry(

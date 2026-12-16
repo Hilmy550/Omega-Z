@@ -231,9 +231,7 @@ class ArchInstaller(
 
     private fun extractRootfs(archiveFile: File, onStage: (InstallStage) -> Unit) {
         onStage(InstallStage.Extracting("Preparing Arch rootfs directory..."))
-        if (paths.rootfsDir.exists()) {
-            paths.rootfsDir.deleteRecursively()
-        }
+        FastTarExtractor.forceDeleteTree(paths.rootfsDir)
         paths.rootfsDir.mkdirs()
 
         onStage(InstallStage.Extracting("Extracting Arch Linux ARM (fast native stream)..."))

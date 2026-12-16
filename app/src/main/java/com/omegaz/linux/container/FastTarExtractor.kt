@@ -9,9 +9,13 @@ import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.io.InputStream
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.zip.GZIPInputStream
 
 /** Summary returned after extracting a rootfs tar archive. */
@@ -141,7 +145,7 @@ object FastTarExtractor {
                         // Already linked directory; keep existing symlink.
                     } else {
                         targetFile.mkdirs()
-                        chmod(targetFile, mode)
+                        chmod(targetFile, safeDirMode(mode))
                     }
                     skipExactly(input, padded)
                     entriesWritten++
@@ -152,7 +156,7 @@ object FastTarExtractor {
                     targetFile.outputStream().use { out ->
                         copyExactly(input, out, size, copyBuf)
                     }
-                    chmod(targetFile, mode)
+                    chmod(targetFile, safeFileMode(mode))
                     skipExactly(input, padded - size)
                     entriesWritten++
                     bytesWritten += size
@@ -242,16 +246,68 @@ object FastTarExtractor {
         return current.toFile()
     }
 
+    /** Ensures owner read/write/exec on directories so unrooted Android can extract and run pacman. */
+    internal fun safeDirMode(mode: Int): Int = (mode and 0b111_111_111) or 0b111_000_000
+
+    /** Ensures owner read/write on files (so 0444/0400/0000 files like shadow/certs stay writable). */
+    internal fun safeFileMode(mode: Int): Int = (mode and 0b111_111_111) or 0b110_000_000
+
+    /** Recursively removes [root] without following symlinks, making read-only dirs writable first. */
+    fun forceDeleteTree(root: File) {
+        val rootPath = root.toPath()
+        if (!Files.exists(rootPath) && !Files.isSymbolicLink(rootPath)) return
+        if (Files.isSymbolicLink(rootPath) || Files.isRegularFile(rootPath)) {
+            root.setWritable(true, true)
+            Files.deleteIfExists(rootPath)
+            return
+        }
+        Files.walkFileTree(
+            rootPath,
+            object : SimpleFileVisitor<java.nio.file.Path>() {
+                override fun preVisitDirectory(
+                    dir: java.nio.file.Path,
+                    attrs: BasicFileAttributes,
+                ): FileVisitResult {
+                    runCatching { Os.chmod(dir.toString(), 0b111_101_101) }
+                        .onFailure { dir.toFile().setWritable(true, true) }
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(
+                    file: java.nio.file.Path,
+                    attrs: BasicFileAttributes,
+                ): FileVisitResult {
+                    if (!Files.isSymbolicLink(file)) {
+                        runCatching { file.toFile().setWritable(true, true) }
+                    }
+                    Files.deleteIfExists(file)
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun postVisitDirectory(
+                    dir: java.nio.file.Path,
+                    exc: IOException?,
+                ): FileVisitResult {
+                    Files.deleteIfExists(dir)
+                    return FileVisitResult.CONTINUE
+                }
+            },
+        )
+    }
+
     private fun ensureParentDir(file: File) {
         val parent = file.parentFile ?: return
         if (!parent.exists() && !Files.isSymbolicLink(parent.toPath())) {
             parent.mkdirs()
+        } else if (parent.isDirectory && !Files.isSymbolicLink(parent.toPath())) {
+            runCatching { parent.setWritable(true, true) }
         }
     }
 
     private fun deleteExisting(file: File) {
         val path = file.toPath()
         if (Files.isSymbolicLink(path) || file.isFile) {
+            if (!Files.isSymbolicLink(path)) file.setWritable(true, true)
             file.delete()
         }
     }

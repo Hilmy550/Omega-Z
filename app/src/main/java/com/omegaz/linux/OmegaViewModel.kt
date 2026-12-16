@@ -13,6 +13,7 @@ import com.omegaz.linux.container.DesktopApps
 import com.omegaz.linux.container.DeviceCapabilities
 import com.omegaz.linux.container.DisplayBridge
 import com.omegaz.linux.container.DisplayMode
+import com.omegaz.linux.container.FastTarExtractor
 import com.omegaz.linux.container.GpuMode
 import com.omegaz.linux.container.InstallStage
 import com.omegaz.linux.container.MaterialYouBridge
@@ -203,7 +204,7 @@ class OmegaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.sessions.stopAll()
             withContext(Dispatchers.IO) {
-                app.paths.rootfsDir.deleteRecursively()
+                FastTarExtractor.forceDeleteTree(app.paths.rootfsDir)
             }
             refreshContainerState()
         }
