@@ -105,6 +105,7 @@ object FastTarExtractor {
 
             val mode = parseOctal(header, 100, 8).toInt()
             val size = parseOctal(header, 124, 12)
+            val mtimeSec = parseOctal(header, 136, 12)
             val type = header[156].toInt().toChar()
             val padded = ((size + BLOCK - 1) / BLOCK) * BLOCK
 
@@ -157,6 +158,9 @@ object FastTarExtractor {
                         copyExactly(input, out, size, copyBuf)
                     }
                     chmod(targetFile, safeFileMode(mode))
+                    if (mtimeSec > 0L) {
+                        runCatching { targetFile.setLastModified(mtimeSec * 1000L) }
+                    }
                     skipExactly(input, padded - size)
                     entriesWritten++
                     bytesWritten += size

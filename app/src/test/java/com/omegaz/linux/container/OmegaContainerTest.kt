@@ -281,6 +281,7 @@ class OmegaContainerTest {
         }
 
         assertTrue(File(dest, "usr/bin/hello").readText().contains("echo hi"))
+        assertEquals(1_700_000_000_000L, File(dest, "usr/bin/hello").lastModified())
         assertEquals("cert", File(dest, "etc/ca-certificates/extracted/cadir/Amazon_Root_CA_3.pem").readText())
         assertTrue(File(dest, "usr/share/" + "a".repeat(120) + ".txt").readText() == "pax-ok")
         assertFalse(File(dest, "usr/lib/firmware/big.bin").exists())
@@ -300,6 +301,7 @@ class OmegaContainerTest {
         mode: Int = 0b110_100_100,
         linkName: String = "",
         data: ByteArray = ByteArray(0),
+        mtimeSec: Long = 1_700_000_000L,
     ): ByteArray {
         val header = ByteArray(512)
         name.toByteArray().copyInto(header, 0, 0, minOf(name.length, 100))
@@ -307,7 +309,7 @@ class OmegaContainerTest {
         "0000000\u0000".toByteArray().copyInto(header, 108)
         "0000000\u0000".toByteArray().copyInto(header, 116)
         String.format("%011o\u0000", data.size).toByteArray().copyInto(header, 124)
-        "00000000000\u0000".toByteArray().copyInto(header, 136)
+        String.format("%011o\u0000", mtimeSec).toByteArray().copyInto(header, 136)
         "        ".toByteArray().copyInto(header, 148)
         header[156] = type.code.toByte()
         linkName.toByteArray().copyInto(header, 157, 0, minOf(linkName.length, 100))

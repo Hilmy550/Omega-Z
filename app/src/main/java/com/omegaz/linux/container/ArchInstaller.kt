@@ -65,10 +65,12 @@ class ArchInstaller(
                 """
                 |set -e
                 |export PACMAN_COLOR=never
-                |echo "[Omega Z] Refreshing Arch keyring & databases..."
-                |pacman -Sy --noconfirm archlinuxarm-keyring || true
+                |echo "[Omega Z] Refreshing Arch databases & keyring..."
+                |rm -f /var/lib/pacman/sync/*.db
+                |pacman -Syy --noconfirm archlinuxarm-keyring || true
+                |pacman-key --populate archlinuxarm || true
                 |echo "[Omega Z] Installing Hyprland, WayVNC, Waybar, Mesa, Kitty, Wofi, PipeWire..."
-                |pacman -Syu --noconfirm --needed $packages
+                |pacman -Syyu --noconfirm --needed $packages
                 |echo "[Omega Z] Hyprland desktop packages installed."
                 """.trimMargin()
 
@@ -262,6 +264,7 @@ class ArchInstaller(
         val initScript =
             """
             |set -e
+            |rm -f /var/lib/pacman/sync/*.db
             |echo "[Omega Z] Initializing pacman keyring..."
             |pacman-key --init
             |pacman-key --populate archlinuxarm
@@ -289,8 +292,9 @@ class ArchInstaller(
             mirrorList,
             """
             |# Configured by Omega Z
+            |Server = http://sg.mirror.archlinuxarm.org/${'$'}arch/${'$'}repo
+            |Server = http://tw.mirror.archlinuxarm.org/${'$'}arch/${'$'}repo
             |Server = https://ca.us.mirror.archlinuxarm.org/${'$'}arch/${'$'}repo
-            |Server = https://jp.mirror.archlinuxarm.org/${'$'}arch/${'$'}repo
             |Server = http://mirror.archlinuxarm.org/${'$'}arch/${'$'}repo
             |""".trimMargin(),
         )
@@ -350,7 +354,6 @@ class ArchInstaller(
 
         val ARCH_ARM_MIRRORS = listOf(
             "https://ca.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
-            "https://jp.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
             "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
         )
 
