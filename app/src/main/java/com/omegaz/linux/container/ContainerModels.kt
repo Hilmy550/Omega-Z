@@ -3,7 +3,6 @@
 
 package com.omegaz.linux.container
 
-import android.os.Process
 import com.termux.terminal.TerminalSession
 import java.io.File
 
@@ -136,7 +135,7 @@ data class DeviceCapabilities(
     val socHint: String = "",
     val hasKgsl: Boolean = false,
     val hasVirglNative: Boolean = false,
-    val androidUid: Int = Process.myUid(),
+    val androidUid: Int = 0,
 )
 
 /** Resolved launch parameters before spawning PRoot. */

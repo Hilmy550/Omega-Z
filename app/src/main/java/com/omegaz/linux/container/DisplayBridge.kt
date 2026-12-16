@@ -162,6 +162,7 @@ object DisplayBridge {
             socHint = hardware,
             hasKgsl = kgsl,
             hasVirglNative = paths.virglServerBinary.exists(),
+            androidUid = android.os.Process.myUid(),
         )
     }
 
