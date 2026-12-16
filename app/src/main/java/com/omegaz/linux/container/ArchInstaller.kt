@@ -306,7 +306,7 @@ class ArchInstaller(
             id = "setup",
             title = "Arch Setup",
             mode = DisplayMode.TERMINAL,
-            command = script,
+            command = wrapWithGpgCleanup(script),
             gpuBackend = ResolvedGpuBackend.SOFTWARE,
             audioEnabled = false,
         )
@@ -323,6 +323,7 @@ class ArchInstaller(
         pb.redirectErrorStream(true)
 
         val process = pb.start()
+        runCatching { process.outputStream.close() }
         val tail = ArrayDeque<String>(24)
         process.inputStream.bufferedReader().forEachLine { line ->
             if (line.isNotBlank()) {
@@ -357,6 +358,28 @@ class ArchInstaller(
             Files.deleteIfExists(target.toPath())
             target.writeText(content)
         }
+
+        /**
+         * Wraps setup scripts with an EXIT trap killing background `gpg-agent`/`dirmngr` daemons
+         * started by `pacman-key` or `pacman`, which otherwise keep PRoot & stdout pipes open forever.
+         */
+        fun wrapWithGpgCleanup(script: String): String =
+            """
+            |cleanup_gpg() {
+            |    gpgconf --homedir /etc/pacman.d/gnupg --kill all >/dev/null 2>&1 || true
+            |    for p in /proc/[0-9]*; do
+            |        [ -r "${'$'}p/comm" ] || continue
+            |        IFS= read -r cname < "${'$'}p/comm" 2>/dev/null || continue
+            |        case "${'$'}cname" in
+            |            gpg-agent|dirmngr|keyboxd|scdaemon)
+            |                kill -9 "${'$'}{p##*/}" 2>/dev/null || true
+            |                ;;
+            |        esac
+            |    done
+            |}
+            |trap cleanup_gpg EXIT
+            |$script
+            """.trimMargin()
 
         val DESKTOP_PACKAGES = listOf(
             "hyprland",

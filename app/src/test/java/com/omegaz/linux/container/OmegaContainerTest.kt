@@ -90,6 +90,11 @@ class OmegaContainerTest {
         ArchInstaller.writeRegularFile(resolvLink, "nameserver 8.8.8.8\n")
         assertFalse(java.nio.file.Files.isSymbolicLink(resolvLink.toPath()))
         assertEquals("nameserver 8.8.8.8\n", resolvLink.readText())
+
+        val wrapped = ArchInstaller.wrapWithGpgCleanup("pacman-key --init")
+        assertTrue(wrapped.contains("trap cleanup_gpg EXIT"))
+        assertTrue(wrapped.contains("gpgconf --homedir /etc/pacman.d/gnupg --kill all"))
+        assertTrue(wrapped.contains("pacman-key --init"))
     }
 
     @Test
