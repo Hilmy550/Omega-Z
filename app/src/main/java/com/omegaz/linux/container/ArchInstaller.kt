@@ -5,14 +5,11 @@ package com.omegaz.linux.container
 
 import android.content.Context
 import android.os.StatFs
-import java.io.BufferedInputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.zip.GZIPInputStream
 
 /**
  * Downloads and configures Arch Linux ARM (`aarch64`) for unrooted PRoot on Android,
@@ -233,70 +230,20 @@ class ArchInstaller(
     }
 
     private fun extractRootfs(archiveFile: File, onStage: (InstallStage) -> Unit) {
-        onStage(InstallStage.Extracting("Preparing rootfs directory..."))
+        onStage(InstallStage.Extracting("Preparing Arch rootfs directory..."))
         if (paths.rootfsDir.exists()) {
             paths.rootfsDir.deleteRecursively()
         }
         paths.rootfsDir.mkdirs()
 
-        val proot = paths.prootBinary
-        check(proot.exists()) { "Missing PRoot binary: ${proot.absolutePath}" }
-        val hostTar = prepareHostTar()
-
-        onStage(InstallStage.Extracting("Extracting Arch Linux ARM via PRoot..."))
-        val pb = ProcessBuilder(
-            proot.absolutePath,
-            "--link2symlink",
-            "-0",
-            hostTar.absolutePath,
-            "-xpf",
-            "-",
-            "-C",
-            paths.rootfsDir.absolutePath,
-        )
-        pb.environment().apply {
-            put("PROOT_TMP_DIR", paths.prootWorkDir.absolutePath)
-            if (paths.loaderBinary.exists()) put("PROOT_LOADER", paths.loaderBinary.absolutePath)
-            if (paths.loader32Binary.exists()) put("PROOT_LOADER_32", paths.loader32Binary.absolutePath)
-        }
-        pb.redirectErrorStream(true)
-
-        val process = pb.start()
-        val errorTail = StringBuilder()
-        val readerThread = Thread {
-            runCatching {
-                process.inputStream.bufferedReader().forEachLine { line ->
-                    if (errorTail.length < 4096) errorTail.appendLine(line)
-                }
-            }
-        }.apply { isDaemon = true; start() }
-
-        GZIPInputStream(BufferedInputStream(FileInputStream(archiveFile), 64 * 1024)).use { gzip ->
-            process.outputStream.use { tarOut ->
-                val buf = ByteArray(64 * 1024)
-                var totalRead = 0L
-                var lastReport = 0L
-                while (true) {
-                    val n = gzip.read(buf)
-                    if (n < 0) break
-                    tarOut.write(buf, 0, n)
-                    totalRead += n
-                    val now = System.currentTimeMillis()
-                    if (now - lastReport > 350) {
-                        val mb = totalRead / (1024L * 1024L)
-                        onStage(InstallStage.Extracting("Extracted ${mb} MB..."))
-                        lastReport = now
-                    }
-                }
-                tarOut.flush()
-            }
+        onStage(InstallStage.Extracting("Extracting Arch Linux ARM (fast native stream)..."))
+        val stats = FastTarExtractor.extractGzip(archiveFile, paths.rootfsDir) { entries, bytes ->
+            val mb = bytes / (1024L * 1024L)
+            onStage(InstallStage.Extracting("Extracting Arch ARM: $entries files ($mb MB)..."))
         }
 
-        val exit = process.waitFor()
-        readerThread.join(1000)
-        // Toybox tar may return non-zero on harmless /dev mknod warnings inside PRoot; verify pacman binary.
-        if (exit != 0 && !paths.isArchInstalled()) {
-            throw IOException("tar extraction failed (exit=$exit): $errorTail")
+        if (!paths.isArchInstalled()) {
+            throw IOException("Arch rootfs extraction incomplete (${stats.entriesWritten} files written)")
         }
 
         listOf("dev", "proc", "sys", "tmp", "mnt/sdcard", "root").forEach { rel ->
@@ -391,16 +338,6 @@ class ArchInstaller(
         }
     }
 
-    private fun prepareHostTar(): File {
-        val dest = File(paths.hostToolsDir, "tar")
-        val src = File("/system/bin/tar")
-        if (!dest.exists() || dest.length() != src.length()) {
-            src.copyTo(dest, overwrite = true)
-            dest.setExecutable(true, false)
-        }
-        return dest
-    }
-
     private fun availableStorageMb(dir: File): Long = runCatching {
         val stat = StatFs(dir.absolutePath)
         stat.availableBytes / (1024L * 1024L)
@@ -432,18 +369,21 @@ class ArchInstaller(
             "libglvnd",
             "ttf-dejavu",
             "noto-fonts",
+            "adw-gtk-theme",
             "adwaita-icon-theme",
+            "thunar",
             "sudo",
             "git",
             "nano",
         )
 
         /**
-         * Ensures `DisableSandbox` is active in `/etc/pacman.conf` (essential for unprivileged
-         * Android PRoot where Landlock/seccomp sandboxing fails) and enables parallel downloads.
+         * Ensures `DisableSandbox` and `NoExtract` (skipping firmware/modules/docs unusable in
+         * PRoot) are active in `/etc/pacman.conf`, plus parallel downloads for fast setup.
          */
         fun patchPacmanConf(raw: String): String {
             var hasDisableSandbox = false
+            var hasNoExtract = false
             val lines = raw.lineSequence().map { line ->
                 val trimmed = line.trim()
                 when {
@@ -451,20 +391,32 @@ class ArchInstaller(
                         hasDisableSandbox = true
                         "DisableSandbox"
                     }
+                    trimmed.startsWith("NoExtract") -> {
+                        hasNoExtract = true
+                        line
+                    }
                     trimmed == "#Color" -> "Color"
                     trimmed.startsWith("#ParallelDownloads") -> "ParallelDownloads = 5"
                     else -> line
                 }
             }.toMutableList()
 
+            val optionsIndex = lines.indexOfFirst { it.trim() == "[options]" }
             if (!hasDisableSandbox) {
-                val optionsIndex = lines.indexOfFirst { it.trim() == "[options]" }
                 if (optionsIndex >= 0) {
                     lines.add(optionsIndex + 1, "DisableSandbox")
                 } else {
                     lines.add(0, "[options]")
                     lines.add(1, "DisableSandbox")
                 }
+            }
+            if (!hasNoExtract) {
+                val idx = lines.indexOfFirst { it.trim() == "[options]" }
+                val insertAt = if (idx >= 0) idx + 2 else 1
+                lines.add(
+                    insertAt.coerceAtMost(lines.size),
+                    "NoExtract = usr/lib/firmware/* usr/lib/modules/* boot/* usr/share/doc/* usr/share/gtk-doc/* usr/share/man/*",
+                )
             }
             return lines.joinToString("\n") + "\n"
         }

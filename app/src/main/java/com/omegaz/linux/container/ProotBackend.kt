@@ -117,7 +117,7 @@ class ProotBackend(
         appendLine("export XDG_RUNTIME_DIR='$GUEST_RUNTIME_DIR'")
         appendLine("export XDG_DATA_DIRS='/usr/local/share:/usr/share'")
         appendLine("export XDG_CONFIG_HOME='$GUEST_HOME/.config'")
-        appendLine("export GTK_THEME='Adwaita'")
+        appendLine("if [ -d /usr/share/themes/adw-gtk3-dark ]; then unset GTK_THEME; else export GTK_THEME='Adwaita'; fi")
 
         val turnipIcd = GpuDriver.firstTurnipIcdGuestPath(rootfsDir)
         GpuDriver.guestExports(

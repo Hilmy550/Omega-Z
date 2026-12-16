@@ -3,7 +3,14 @@
 
 package com.omegaz.linux.container
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * Plain ARGB color bundle extracted from Android's Material You dynamic color scheme
@@ -89,6 +96,12 @@ object MaterialYouBridge {
         val hyprDir = File(configHome, "hypr").apply { mkdirs() }
         File(hyprDir, "omega-colors.conf").writeText(renderHyprColors(palette))
         File(hyprDir, "omega-settings.conf").writeText(renderHyprSettings(palette, settings))
+        writeMaterialYouWallpaper(
+            File(hyprDir, "omega-wallpaper.png"),
+            palette,
+            settings.desktopWidth.coerceIn(640, 2400),
+            settings.desktopHeight.coerceIn(480, 1600),
+        )
         val mainHypr = File(hyprDir, "hyprland.conf")
         if (!mainHypr.exists() || mainHypr.readText().startsWith(MANAGED_HEADER)) {
             mainHypr.writeText(renderHyprMain(palette))
@@ -115,9 +128,55 @@ object MaterialYouBridge {
         File(makoDir, "config").writeText(renderMakoConfig(palette))
 
         val gtkCss = renderGtkCss(palette)
+        val hasAdwGtk3 = File(rootfsDir, "usr/share/themes/adw-gtk3").exists()
+        val gtkIni = renderGtkSettingsIni(palette, hasAdwGtk3)
         listOf("gtk-3.0", "gtk-4.0").forEach { ver ->
             val dir = File(configHome, ver).apply { mkdirs() }
             File(dir, "gtk.css").writeText(gtkCss)
+            File(dir, "settings.ini").writeText(gtkIni)
+        }
+    }
+
+    private fun writeMaterialYouWallpaper(
+        dest: File,
+        p: MaterialYouPalette,
+        width: Int,
+        height: Int,
+    ) {
+        runCatching {
+            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val w = width.toFloat()
+            val h = height.toFloat()
+
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, w, h,
+                    intArrayOf(p.background, p.surfaceContainer, p.surfaceContainerHigh),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+            fun drawBlob(cx: Float, cy: Float, radius: Float, colorArgb: Int, alpha: Int) {
+                val rgb = colorArgb and 0x00FFFFFF
+                val center = (alpha shl 24) or rgb
+                val edge = rgb
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = RadialGradient(cx, cy, radius, center, edge, Shader.TileMode.CLAMP)
+                }
+                canvas.drawCircle(cx, cy, radius, paint)
+            }
+
+            drawBlob(w * 0.18f, h * 0.25f, maxOf(w, h) * 0.48f, p.primaryContainer, 0xB8)
+            drawBlob(w * 0.82f, h * 0.72f, maxOf(w, h) * 0.52f, p.secondaryContainer, 0xA8)
+            drawBlob(w * 0.58f, h * 0.22f, maxOf(w, h) * 0.36f, p.primary, 0x45)
+
+            FileOutputStream(dest).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 90, out)
+            }
+            bmp.recycle()
         }
     }
 
@@ -214,7 +273,7 @@ object MaterialYouBridge {
         |bind = ${'$'}mainMod, 4, workspace, 4
         |bind = ${'$'}mainMod, 5, workspace, 5
         |
-        |exec-once = swaybg -c '${toCssHex(p.background)}'
+        |exec-once = swaybg -i ~/.config/hypr/omega-wallpaper.png -m fill || swaybg -c '${toCssHex(p.background)}'
         |exec-once = waybar
         |exec-once = mako
         |""".trimMargin()
@@ -225,12 +284,12 @@ object MaterialYouBridge {
         |{
         |  "layer": "top",
         |  "position": "top",
-        |  "height": 38,
+        |  "height": 40,
         |  "margin-top": 8,
         |  "margin-left": 10,
         |  "margin-right": 10,
         |  "spacing": 8,
-        |  "modules-left": ["custom/launcher", "custom/terminal", "hyprland/workspaces"],
+        |  "modules-left": ["custom/launcher", "custom/terminal", "custom/files", "hyprland/workspaces"],
         |  "modules-center": ["hyprland/window"],
         |  "modules-right": ["memory", "cpu", "clock"],
         |  "custom/launcher": {
@@ -241,6 +300,11 @@ object MaterialYouBridge {
         |  "custom/terminal": {
         |    "format": ">_ Kitty",
         |    "on-click": "kitty",
+        |    "tooltip": false
+        |  },
+        |  "custom/files": {
+        |    "format": "Files",
+        |    "on-click": "thunar",
         |    "tooltip": false
         |  },
         |  "hyprland/workspaces": {
@@ -271,6 +335,8 @@ object MaterialYouBridge {
         |@define-color on_primary ${toCssHex(p.onPrimary)};
         |@define-color primary_container ${toCssHex(p.primaryContainer)};
         |@define-color on_primary_container ${toCssHex(p.onPrimaryContainer)};
+        |@define-color secondary_container ${toCssHex(p.secondaryContainer)};
+        |@define-color on_secondary_container ${toCssHex(p.onSecondaryContainer)};
         |@define-color surface ${toCssHex(p.surfaceContainer)};
         |@define-color surface_high ${toCssHex(p.surfaceContainerHigh)};
         |@define-color on_surface ${toCssHex(p.onSurface)};
@@ -292,10 +358,17 @@ object MaterialYouBridge {
         |  background-color: @primary;
         |  color: @on_primary;
         |  border-radius: 999px;
+        |  padding: 4px 16px;
+        |}
+        |
+        |#custom-terminal, #custom-files {
+        |  background-color: @secondary_container;
+        |  color: @on_secondary_container;
+        |  border-radius: 999px;
         |  padding: 4px 14px;
         |}
         |
-        |#custom-terminal, #workspaces, #window, #memory, #cpu, #clock {
+        |#workspaces, #window, #memory, #cpu, #clock {
         |  background-color: @surface;
         |  color: @on_surface;
         |  border: 1px solid alpha(@outline, 0.35);
@@ -375,6 +448,21 @@ object MaterialYouBridge {
         |border-radius=16
         |default-timeout=5000
         |""".trimMargin()
+
+    fun renderGtkSettingsIni(p: MaterialYouPalette, hasAdwGtk3: Boolean): String {
+        val theme = when {
+            hasAdwGtk3 && p.isDark -> "adw-gtk3-dark"
+            hasAdwGtk3 -> "adw-gtk3"
+            else -> "Adwaita"
+        }
+        return """
+            |[Settings]
+            |gtk-theme-name=$theme
+            |gtk-icon-theme-name=Adwaita
+            |gtk-application-prefer-dark-theme=${if (p.isDark) 1 else 0}
+            |gtk-font-name=Noto Sans 10
+            |""".trimMargin()
+    }
 
     fun renderGtkCss(p: MaterialYouPalette): String =
         """
