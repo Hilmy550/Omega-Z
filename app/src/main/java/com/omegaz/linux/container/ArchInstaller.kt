@@ -10,6 +10,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
 
 /**
  * Downloads and configures Arch Linux ARM (`aarch64`) for unrooted PRoot on Android,
@@ -244,7 +245,7 @@ class ArchInstaller(
             throw IOException("Arch rootfs extraction incomplete (${stats.entriesWritten} files written)")
         }
 
-        listOf("dev", "proc", "sys", "tmp", "mnt/sdcard", "root").forEach { rel ->
+        listOf("dev", "proc", "sys", "run", "run/lock", "tmp", "mnt/sdcard", "root").forEach { rel ->
             File(paths.rootfsDir, rel).mkdirs()
         }
     }
@@ -252,9 +253,9 @@ class ArchInstaller(
     private fun configureBaseRootfs(onStage: (InstallStage) -> Unit) {
         onStage(InstallStage.Configuring("Configuring pacman (DisableSandbox) & mirrors..."))
         patchRootfsPacmanAndMirrors()
-        File(paths.rootfsDir, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
+        writeRegularFile(File(paths.rootfsDir, "etc/hosts"), "127.0.0.1 localhost\n::1 localhost\n")
         val resolv = HostDns.refresh(context, paths.resolvConfFile)
-        File(paths.rootfsDir, "etc/resolv.conf").writeText(resolv.readText())
+        writeRegularFile(File(paths.rootfsDir, "etc/resolv.conf"), resolv.readText())
         val cpuInfo = FakeProc.prepareCpuInfo(paths.fakeProcDir)
         ensureHelperScripts()
 
@@ -280,11 +281,11 @@ class ArchInstaller(
     private fun patchRootfsPacmanAndMirrors() {
         val pacmanConf = File(paths.rootfsDir, "etc/pacman.conf")
         if (pacmanConf.exists()) {
-            pacmanConf.writeText(patchPacmanConf(pacmanConf.readText()))
+            writeRegularFile(pacmanConf, patchPacmanConf(pacmanConf.readText()))
         }
         val mirrorList = File(paths.rootfsDir, "etc/pacman.d/mirrorlist")
-        mirrorList.parentFile?.mkdirs()
-        mirrorList.writeText(
+        writeRegularFile(
+            mirrorList,
             """
             |# Configured by Omega Z
             |Server = https://ca.us.mirror.archlinuxarm.org/${'$'}arch/${'$'}repo
@@ -349,6 +350,13 @@ class ArchInstaller(
             "https://jp.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
             "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
         )
+
+        /** Replaces dangling symlinks (such as systemd `/etc/resolv.conf`) before writing a file. */
+        fun writeRegularFile(target: File, content: String) {
+            target.parentFile?.mkdirs()
+            Files.deleteIfExists(target.toPath())
+            target.writeText(content)
+        }
 
         val DESKTOP_PACKAGES = listOf(
             "hyprland",

@@ -80,6 +80,16 @@ class OmegaContainerTest {
         """.trimIndent()
         val patched2 = ArchInstaller.patchPacmanConf(commented)
         assertEquals(1, Regex("(?m)^DisableSandbox$").findAll(patched2).count())
+
+        val etcDir = tempFolder.newFolder("etc")
+        val resolvLink = File(etcDir, "resolv.conf")
+        java.nio.file.Files.createSymbolicLink(
+            resolvLink.toPath(),
+            java.nio.file.Paths.get("/nonexistent/systemd/stub-resolv.conf"),
+        )
+        ArchInstaller.writeRegularFile(resolvLink, "nameserver 8.8.8.8\n")
+        assertFalse(java.nio.file.Files.isSymbolicLink(resolvLink.toPath()))
+        assertEquals("nameserver 8.8.8.8\n", resolvLink.readText())
     }
 
     @Test
