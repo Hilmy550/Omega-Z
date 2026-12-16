@@ -99,6 +99,7 @@ data class SessionSpec(
     val height: Int = 720,
     val scale: Float = 1.0f,
     val audioEnabled: Boolean = true,
+    val startDbus: Boolean = mode != DisplayMode.TERMINAL,
     val workDir: String = "/home/omega",
     val desktopAppName: String? = null,
 )

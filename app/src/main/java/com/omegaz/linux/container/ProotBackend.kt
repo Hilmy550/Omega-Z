@@ -129,15 +129,19 @@ class ProotBackend(
             appendLine("export $k=${shellQuote(v)}")
         }
 
-        appendLine(
-            """
-            |if command -v dbus-daemon >/dev/null 2>&1; then
-            |    rm -f "$GUEST_RUNTIME_DIR/bus"
-            |    dbus-daemon --session --fork --address="unix:path=$GUEST_RUNTIME_DIR/bus" >/dev/null 2>&1 || true
-            |    export DBUS_SESSION_BUS_ADDRESS="unix:path=$GUEST_RUNTIME_DIR/bus"
-            |fi
-            """.trimMargin(),
-        )
+        if (spec.startDbus) {
+            appendLine(
+                """
+                |if command -v dbus-daemon >/dev/null 2>&1; then
+                |    rm -f "$GUEST_RUNTIME_DIR/bus"
+                |    dbus-daemon --session --nofork --address="unix:path=$GUEST_RUNTIME_DIR/bus" >/dev/null 2>&1 &
+                |    OMEGA_DBUS_PID=${'$'}!
+                |    trap 'kill "${'$'}OMEGA_DBUS_PID" 2>/dev/null || true' EXIT
+                |    export DBUS_SESSION_BUS_ADDRESS="unix:path=$GUEST_RUNTIME_DIR/bus"
+                |fi
+                """.trimMargin(),
+            )
+        }
 
         if (spec.audioEnabled) {
             appendLine(audioInitSnippet())
@@ -158,7 +162,7 @@ class ProotBackend(
                 appendLine("export GDK_BACKEND='x11'")
                 appendLine("export QT_QPA_PLATFORM='xcb'")
                 val cmd = spec.command.ifBlank { "exec /bin/bash -l" }
-                appendLine("exec /bin/bash -lc ${shellQuote(cmd)}")
+                appendLine("/bin/bash -lc ${shellQuote(cmd)}")
             }
             DisplayMode.WAYVNC_HYPRLAND -> {
                 appendLine("export OMEGA_WIDTH=${spec.width}")
@@ -168,7 +172,8 @@ class ProotBackend(
                 appendLine(
                     """
                     |if [ -x /usr/local/bin/omega-hyprland-session ]; then
-                    |    exec /usr/local/bin/omega-hyprland-session
+                    |    /usr/local/bin/omega-hyprland-session
+                    |    exit ${'$'}?
                     |fi
                     |echo "Hyprland session script missing. Please install Hyprland Desktop in Omega Z." >&2
                     |exit 1

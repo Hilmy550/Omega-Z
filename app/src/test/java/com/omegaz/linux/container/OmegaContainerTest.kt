@@ -228,6 +228,10 @@ class OmegaContainerTest {
         assertTrue(guestScript.contains("OMEGA_WIDTH=1600"))
         assertTrue(guestScript.contains("OMEGA_HEIGHT=900"))
         assertTrue(guestScript.contains("/usr/local/bin/omega-hyprland-session"))
+        assertTrue(guestScript.contains("dbus-daemon"))
+
+        val setupSpec = spec.copy(mode = DisplayMode.TERMINAL, audioEnabled = false, startDbus = false, command = "echo ok")
+        assertFalse(backend.buildGuestScript(setupSpec).contains("dbus-daemon"))
     }
 
     @Test

@@ -271,6 +271,7 @@ class ArchInstaller(
             |fi
             |echo "LANG=en_US.UTF-8" > /etc/locale.conf
             |mkdir -p /root/.config
+            |echo "[Omega Z] Base Arch configuration complete."
             |""".trimMargin()
 
         runRootfsCommand(initScript, resolv, cpuInfo) { line ->
@@ -309,6 +310,7 @@ class ArchInstaller(
             command = wrapWithGpgCleanup(script),
             gpuBackend = ResolvedGpuBackend.SOFTWARE,
             audioEnabled = false,
+            startDbus = false,
         )
         val launch = ProotBackend(paths).buildLaunchCommand(
             spec = spec,
