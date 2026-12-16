@@ -46,7 +46,7 @@ class OmegaContainerTest {
             InetAddress.getByName("8.8.8.8"),
         )
         val sorted = HostDns.prioritizeIpv4First(addrs)
-        assertEquals(listOf("1.1.1.1", "8.8.8.8", "2001:4860:4860::8888"), sorted)
+        assertEquals(listOf("1.1.1.1", "8.8.8.8", "2001:4860:4860:0:0:0:0:8888"), sorted)
 
         val fallback = HostDns.formatResolvConf(emptyList())
         assertTrue(fallback.contains("nameserver 8.8.8.8"))
@@ -127,7 +127,8 @@ class OmegaContainerTest {
         mainConf.writeText(customHeader)
         MaterialYouBridge.syncToRootfs(rootfs, MaterialYouPalette.fallback(isDark = false), settings)
         assertEquals(customHeader, mainConf.readText())
-        assertTrue(File(rootfs, "root/.config/hypr/omega-colors.conf").readText().contains("#6750A4"))
+        assertTrue(File(rootfs, "root/.config/hypr/omega-colors.conf").readText().contains("rgba(6750A4ff)"))
+        assertTrue(File(rootfs, "root/.config/waybar/style.css").readText().contains("#6750A4"))
     }
 
     @Test

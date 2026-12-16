@@ -116,7 +116,7 @@ fun TerminalScreen(
                     terminalView?.let { tv ->
                         tv.requestFocus()
                         context.getSystemService(InputMethodManager::class.java)
-                            ?.showSoftInput(tv, InputMethodManager.SHOW_IMPLICIT)
+                            ?.showSoftInput(tv, 0)
                     }
                 },
             ) {
@@ -161,7 +161,7 @@ fun TerminalScreen(
                     post {
                         requestFocus()
                         ctx.getSystemService(InputMethodManager::class.java)
-                            ?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+                            ?.showSoftInput(this, 0)
                     }
                 }
             },
@@ -260,7 +260,7 @@ private class OmegaTerminalClient(
     override fun onSingleTapUp(e: MotionEvent?) {
         view.requestFocus()
         view.context.getSystemService(InputMethodManager::class.java)
-            ?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+            ?.showSoftInput(view, 0)
     }
 
     override fun shouldBackButtonBeMappedToEscape() = false
